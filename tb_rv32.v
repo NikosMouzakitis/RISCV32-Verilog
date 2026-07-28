@@ -1,25 +1,16 @@
-
-// tb_riscv_core.v — simulation harness (NOT hardware).
-// Drives clk/reset, fakes instruction memory, dumps waveforms, prints state.
-
+// tb_rv.v — Step 3 harness: watch registers get written by addi instructions.
 `timescale 1ns/1ps
 
-module tb_riscv_core;
-
-    // Signals connecting to the core
-    reg         clk;
-    reg         reset;
-    wire [31:0] imem_addr;
-    wire [31:0] imem_rdata;
+module tb_rv;
+    reg         clk, reset;
+    wire [31:0] imem_addr, imem_rdata;
     wire        dmem_we;
-    wire [31:0] dmem_addr;
-    wire [31:0] dmem_wdata;
+    wire [31:0] dmem_addr, dmem_wdata;
     wire [3:0]  dmem_be;
     wire [31:0] dmem_rdata;
     wire [31:0] pc_current;
     wire        halted;
 
-    // Instantiate the core (the Device Under Test)
     riscv_core dut(
         .clk(clk), .reset(reset),
         .imem_addr(imem_addr), .imem_rdata(imem_rdata),
@@ -29,53 +20,39 @@ module tb_riscv_core;
         .pc_current(pc_current), .halted(halted)
     );
 
-    // --- Clock: toggle every 5ns => 10ns period ---
     initial clk = 0;
     always #5 clk = ~clk;
 
-    // ---------------- Instruction memory ----------------
-    // Word-addressed array holding our hand-assembled program.
+    // Instruction memory
     reg [31:0] imem [0:255];
     integer k;
     initial begin
-        for (k = 0; k < 256; k = k + 1) imem[k] = 32'h00000013; // nop (addi x0,x0,0)
-        imem[0] = 32'h00500093; // addi x1, x0, 5
-        imem[1] = 32'h00700113; // addi x2, x0, 7
-        imem[2] = 32'h002081B3; // add  x3, x1, x2
-        imem[3] = 32'h40110233; // sub  x4, x2, x1
+        for (k = 0; k < 256; k = k + 1) imem[k] = 32'h00000013; // nop
+        imem[0] = 32'h00500093; // addi x1, x0, 5     -> x1 = 5
+        imem[1] = 32'h00700113; // addi x2, x0, 7     -> x2 = 7
+        imem[2] = 32'h00308193; // addi x3, x1, 3     -> x3 = x1+3 = 8
+        imem[3] = 32'hFFF10213; // addi x4, x2, -1    -> x4 = x2-1 = 6
     end
-
     assign imem_rdata = imem[imem_addr[31:2]];
-    // Data memory read not used yet
     assign dmem_rdata = 32'd0;
 
-
-
-    // Helper to name the opcode for readable output
-    task show_decode;
-        begin
-            $display("pc=%0d instr=0x%08h | op=%b rd=x%0d f3=%b rs1=x%0d rs2=x%0d f7=%b imm_i=%0d",
-                dut.pc, dut.instr, dut.opcode, dut.rd, dut.funct3,
-                dut.rs1, dut.rs2, dut.funct7, $signed(dut.imm_i));
-        end
-    endtask
- 
     initial begin
         $dumpfile("wave.vcd");
-        $dumpvars(0, tb_riscv_core);
- 
+        $dumpvars(0, tb_rv);
+
         reset = 1;
         @(posedge clk); #1;
         reset = 0;
- 
-        // Print decode for the first several fetched instructions
+
+        // Run and print register state after each instruction executes.
         repeat (5) begin
-            #1 show_decode;      // sample just after values settle
-            @(posedge clk);
+            @(posedge clk); #1;
+            $display("after pc=%0d: x1=%0d x2=%0d x3=%0d x4=%0d",
+                pc_current - 4,
+                dut.rf.regs[1], dut.rf.regs[2],
+                dut.rf.regs[3], dut.rf.regs[4]);
         end
- 
+
         $finish;
     end
-
 endmodule
-

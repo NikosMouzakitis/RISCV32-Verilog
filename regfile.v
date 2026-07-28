@@ -9,7 +9,7 @@ module regfile(
 	input [4:0] rd, //register destination
 	input [31:0] wdata, //data to write
 	output [31:0] rdata1, //data from register1
-	output [31:0] rdata2, //data from register2
+	output [31:0] rdata2 //data from register2
 );
 
 	reg [31:0] regs[0:31]; //32 registers
@@ -20,7 +20,8 @@ module regfile(
 			regs[rd] <=wdata;
 	end
 
+	//read ports
+	assign rdata1 = (rs1 == 5'd0)?32'd0:regs[rs1];
+	assign rdata2 = (rs2 == 5'd0)?32'd0:regs[rs2];
 
-
-
-
+endmodule
