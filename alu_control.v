@@ -1,5 +1,4 @@
-// alu_control.v  
-// decodes RISC-V funct fields into the ALU's operation select.
+// alu_control.v — decodes RISC-V funct fields into the ALU's operation select.
 // The `alu_ctl` input is a hint from the main control unit about instruction
 // class, so we know how to interpret funct3/funct7:
 //   2'b00 -> force ADD  (used by loads/stores: address = base + offset)
@@ -13,12 +12,11 @@ module alu_control(
     input      [6:0] funct7,
     output reg [3:0] alu_op
 );
-    // Matchin the encodings in alu.v
+    // Must match the encodings in alu.v
     localparam ALU_ADD=4'b0000, ALU_SUB=4'b0001, ALU_AND=4'b0010,
                ALU_OR =4'b0011, ALU_XOR=4'b0100, ALU_SLL=4'b0101,
                ALU_SRL=4'b0110, ALU_SRA=4'b0111, ALU_SLT=4'b1000,
                ALU_SLTU=4'b1001;
-
 
     // bit 30 of the instruction (funct7[5]) distinguishes ADD/SUB and SRL/SRA
     wire alt = funct7[5];

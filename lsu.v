@@ -1,10 +1,6 @@
-// lsu.v 
-// Load/Store Unit.
-// Bridge between the core and data memory. 
-// Handles access size (byte/half/word),
-// byte-enable generation for stores, 
-// and sign/zero extension for loads.
-//
+// lsu.v — Load/Store Unit.
+// Bridges the core to data memory. Handles access size (byte/half/word),
+// byte-enable generation for stores, and sign/zero extension for loads.
 // funct3 encodes size+signedness per the RISC-V spec:
 //   000 lb  (signed byte)     100 lbu (unsigned byte)
 //   001 lh  (signed half)     101 lhu (unsigned half)

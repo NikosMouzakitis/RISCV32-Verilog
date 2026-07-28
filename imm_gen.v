@@ -1,6 +1,5 @@
-// imm_gen.v 
-// RISC-V immediate generator.
-// It assembles and sign-extends the correct immediate based on instruction type.
+// imm_gen.v — RISC-V immediate generator.
+// Assembles and sign-extends the correct immediate based on instruction type.
 // Different instruction formats pack the immediate into different bit
 // positions; this module produces the right 32-bit value for each.
 
