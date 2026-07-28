@@ -34,20 +34,39 @@ module riscv_core(
 	wire[4:0] rd = instr[11:7];
 	wire[2:0] funct3 = instr[14:12];
 	wire[4:0] rs1  = instr[19:15];
-		wire[4:0] rs2  = instr[24:20];
+	wire[4:0] rs2  = instr[24:20];
 	wire[6:0] funct7 = instr[31:25];
 
-	//I-type instruction{sign extended)
-	wire[31:0] imm_i = {{20{instr[31]}},instr[31:20]};
-		
-	wire is_rtype =  (opcode == 7'b0110011); //R-type instruction.
-	wire is_op_imm = (opcode == 7'b0010011); // I-type instruction.
+
+	localparam OP     = 7'b0110011; // R-type
+	localparam OP_IMM = 7'b0010011; // I-type ALU
+	localparam LOAD   = 7'b0000011;
+	localparam STORE  = 7'b0100011;
+	wire is_rtype  = (opcode == OP);
+	wire is_op_imm = (opcode == OP_IMM);
+	wire is_load   = (opcode == LOAD);
+	wire is_store  = (opcode == STORE);
+ 
+
+	//IMMEDIATE
+	wire [31:0] imm;
+	imm_gen ig(
+		.instr(instr), 
+		.imm(imm)
+	);
 
 	// main control here
 	// alu_src 0 second ALU operand is a register, if 1 = immediate type
-	wire alu_src = is_op_imm;
-	wire [1:0] alu_ctl = is_rtype ? 2'b10:2'b11; 
-	wire reg_we = is_rtype | is_op_imm;
+	
+	wire alu_src = is_op_imm | is_load | is_store;
+	wire [1:0] alu_ctl = is_rtype ? 2'b10 :
+                         (is_load | is_store) ? 2'b00 : 2'b11;
+	wire mem_read  = is_load;
+	wire mem_write = is_store;
+	// Write back to register: R-type, I-type ALU, and loads (not stores)
+	wire reg_we    = is_rtype | is_op_imm | is_load;
+	// Writeback source: 1 = loaded data, 0 = ALU result
+	wire mem_to_reg = is_load;
 
 	// ---------------- REGISTER FILE ----------------
 	wire [31:0] reg_rdata1, reg_rdata2;
@@ -71,7 +90,7 @@ module riscv_core(
 		.alu_op(alu_op)
 	);
 	//multiplexing immidiate or data from register 2.	
-	wire [31:0] alu_b = alu_src ? imm_i : reg_rdata2;
+	wire [31:0] alu_b = alu_src ? imm : reg_rdata2;
 	wire [31:0] alu_result; 
 	wire alu_zero;
 	alu a0(
@@ -81,14 +100,29 @@ module riscv_core(
 		.result(alu_result),
 		.zero(alu_zero)
 	);
-	 
+	
+	// LOAD AND STORE UNIT
+	wire [31:0] load_result;
+	lsu ls(
+		.funct3(funct3),
+		.addr(alu_result),
+		.store_data(reg_rdata2),
+		.mem_read(mem_read),
+		.mem_write(mem_write),
+		.mem_rdata(dmem_rdata),
+		.be(dmem_be),
+		.mem_wdata(dmem_wdata),
+		.load_result(load_result)
+	);
+	assign dmem_addr = alu_result;
+	assign dmem_we = mem_write;
+
 	// ---------------- WRITEBACK ----------------
-	assign wb_data = alu_result;
+	assign wb_data = mem_to_reg? load_result: alu_result;
 
-
-	assign dmem_we = 1'b0;
-	assign dmem_addr = 32'd0;
-	assign dmem_waddr = 32'd0;
-	assign dmem_be = 4'd0;
+//	assign dmem_we = 1'b0;
+//	assign dmem_addr = 32'd0;
+//	assign dmem_waddr = 32'd0;
+//	assign dmem_be = 4'd0;
 	assign halted = 1'b0;
 endmodule

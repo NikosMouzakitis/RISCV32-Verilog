@@ -1,6 +1,5 @@
-// tb_rv.v — Step 4 harness: mixed R-type and I-type program.
+// tb_rv.v — Step 5 harness: store then load, with a real dmem instance.
 `timescale 1ns/1ps
-
 module tb_rv;
     reg         clk, reset;
     wire [31:0] imem_addr, imem_rdata;
@@ -20,36 +19,35 @@ module tb_rv;
         .pc_current(pc_current), .halted(halted)
     );
 
+    // Real data memory, connected to the core's dmem_* ports
+    dmem #(.WORDS(256)) dm(
+        .clk(clk), .we(dmem_we), .addr(dmem_addr),
+        .wdata(dmem_wdata), .be(dmem_be), .rdata(dmem_rdata)
+    );
+
     initial clk = 0;
     always #5 clk = ~clk;
 
+    // Instruction memory
     reg [31:0] imem [0:255];
     integer k;
     initial begin
-        for (k=0;k<256;k=k+1) imem[k]=32'h00000013; // nop
-        imem[0]=32'h00600093; // addi x1,x0,6
-        imem[1]=32'h00A00113; // addi x2,x0,10
-        imem[2]=32'h002081B3; // add  x3,x1,x2  ->16
-        imem[3]=32'h40110233; // sub  x4,x2,x1  ->4
-        imem[4]=32'h0020F2B3; // and  x5,x1,x2  ->2
-        imem[5]=32'h0020E333; // or   x6,x1,x2  ->14
-        imem[6]=32'h0030C393; // xori x7,x1,3   ->5
-        imem[7]=32'h0020A433; // slt  x8,x1,x2  ->1
+        for (k=0;k<256;k=k+1) imem[k]=32'h00000013;
+        imem[0]=32'h02A00093; imem[1]=32'h06400113; imem[2]=32'h00112023;
+        imem[3]=32'h00012183; imem[4]=32'h00700213; imem[5]=32'h00412223;
+        imem[6]=32'h00412283; imem[7]=32'h00110423; imem[8]=32'h00814303;
     end
     assign imem_rdata = imem[imem_addr[31:2]];
-    assign dmem_rdata = 32'd0;
 
     initial begin
         $dumpfile("wave.vcd");
         $dumpvars(0, tb_rv);
-        reset = 1; @(posedge clk); #1; reset = 0;
-
-        repeat (9) begin
+        reset=1; @(posedge clk); #1; reset=0;
+        repeat (10) begin
             @(posedge clk); #1;
-            $display("pc=%0d | x1=%0d x2=%0d x3=%0d x4=%0d x5=%0d x6=%0d x7=%0d x8=%0d",
+            $display("pc=%0d | x1=%0d x2=%0d x3=%0d x5=%0d x6=%0d | mem[100]=%0d mem[104]=%0d",
                 pc_current-4, dut.rf.regs[1], dut.rf.regs[2], dut.rf.regs[3],
-                dut.rf.regs[4], dut.rf.regs[5], dut.rf.regs[6], dut.rf.regs[7],
-                dut.rf.regs[8]);
+                dut.rf.regs[5], dut.rf.regs[6], dm.mem[25], dm.mem[26]);
         end
         $finish;
     end
