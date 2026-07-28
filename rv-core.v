@@ -40,16 +40,18 @@ module riscv_core(
 	//I-type instruction{sign extended)
 	wire[31:0] imm_i = {{20{instr[31]}},instr[31:20]};
 		
-
-	// ---------------- REGISTER FILE ----------------
+	wire is_rtype =  (opcode == 7'b0110011); //R-type instruction.
 	wire is_op_imm = (opcode == 7'b0010011); // I-type instruction.
 
-	wire [31:0] reg_rdata1, reg_rdata2;
-	 
-	    // Write-back control: for now, only OP-IMM writes back its ALU result.
+	// main control here
+	// alu_src 0 second ALU operand is a register, if 1 = immediate type
+	wire alu_src = is_op_imm;
+	wire [1:0] alu_ctl = is_rtype ? 2'b10:2'b11; 
+	wire reg_we = is_rtype | is_op_imm;
 
-	wire        reg_we    = is_op_imm;
-	wire [31:0] wb_data;
+	// ---------------- REGISTER FILE ----------------
+	wire [31:0] reg_rdata1, reg_rdata2;
+	wire [31:0] wb_data; //write-back
 	 
 	regfile rf(
 		.clk(clk),
@@ -59,13 +61,31 @@ module riscv_core(
 		.rdata1(reg_rdata1),
 		.rdata2(reg_rdata2)
 	);
-	 
-	// ---------------- EXECUTE (minimal) ----------------
-	// For addi: result = rs1 + imm_i. (Only ADD for now.)
-	wire [31:0] alu_result = reg_rdata1 + imm_i;
+	
+	//ALU and control
+	wire [3:0] alu_op;
+	alu_control actl(
+		.alu_ctl(alu_ctl),
+		.funct3(funct3),
+		.funct7(funct7),
+		.alu_op(alu_op)
+	);
+	//multiplexing immidiate or data from register 2.	
+	wire [31:0] alu_b = alu_src ? imm_i : reg_rdata2;
+	wire [31:0] alu_result; 
+	wire alu_zero;
+	alu a0(
+		.a(reg_rdata1),
+		.b(alu_b),
+		.alu_op(alu_op),
+		.result(alu_result),
+		.zero(alu_zero)
+	);
 	 
 	// ---------------- WRITEBACK ----------------
 	assign wb_data = alu_result;
+
+
 	assign dmem_we = 1'b0;
 	assign dmem_addr = 32'd0;
 	assign dmem_waddr = 32'd0;
