@@ -2,7 +2,7 @@
 // Memory map:
 //   0x00000000 .. RAM_BYTES-1   : RAM (code, data, stack)
 //   0x10000000                  : write a byte here -> print char (tohost-style)
-//   0x10000004                  : write here -> halt simulation
+//   0x10000004                  : write here -> halt simulation (value kept in `tohost`)
 //
 // Instruction fetch and data access both hit the same RAM array, so code and
 // data share one address space (what compiled programs expect).
@@ -72,10 +72,14 @@ module soc #(
     end
 
     // ---- halt: either core ebreak, or a write to the halt address ----
+    // The value written to the halt address is latched as the exit code
+    // ("tohost"): riscv-tests write 1 = pass, (testnum<<1)|1 = fail.
     reg halt_r;
+    reg [31:0] tohost;
     always @(posedge clk) begin
-        if (reset) halt_r <= 1'b0;
-        else if (core_halted || io_halt) halt_r <= 1'b1;
+        if (reset) begin halt_r <= 1'b0; tohost <= 32'd0; end
+        else if (core_halted) halt_r <= 1'b1;
+        else if (io_halt) begin halt_r <= 1'b1; tohost <= dmem_wdata; end
     end
     assign halted = halt_r;
 endmodule

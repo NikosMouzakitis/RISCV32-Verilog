@@ -87,7 +87,10 @@ module muldiv(
                             divisor   <= (is_div|is_rem) ? abs_b : b;
                             quotient  <= 0;
                             remainder <= 0;
-                            div_neg_q <= (is_div) ? (signa ^ signb) : 1'b0;
+                            // divide by zero must give all-ones (-1) for ANY
+                            // dividend; the raw quotient already is all-ones,
+                            // so don't let the sign fix-up negate it.
+                            div_neg_q <= (is_div && b != 0) ? (signa ^ signb) : 1'b0;
                             div_neg_r <= (is_rem) ? signa : 1'b0;
                             state <= RUN;
                         end
