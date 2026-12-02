@@ -18,8 +18,12 @@ sim.out: tb_rv.v $(CORE)
 # --- run a compiled C program on the SoC ---
 # usage:  make run C=hello.c
 C ?= hello.c
-run: sim_soc.out prog.hex
+run: sim_soc.out prog.hex prog.asm
 	vvp sim_soc.out
+
+# disassembly listing (+ GTKWave PC translate filter) to read next to the waves
+prog.asm: prog.hex disasm.py
+	python3 disasm.py prog.elf prog.asm
 
 sim_soc.out: tb_soc.v $(SOC)
 	iverilog -g2012 -o $@ tb_soc.v $(SOC)
@@ -28,6 +32,44 @@ prog.hex: $(C) crt0.s link.ld
 	$(TOOL)-gcc $(CFLAGS) -T link.ld -o prog.elf crt0.s $(C)
 	$(TOOL)-objcopy -O binary prog.elf prog.bin
 	python3 bin2hex.py prog.bin prog.hex
+
+# --- bare-core assembly test (no SoC): make asm  [ASM=asm/foo.s] ---
+ASM ?= asm/mul_test.s
+ASM_BASE = $(basename $(ASM))
+
+asm: $(ASM_BASE).hex sim_asm.out
+	vvp sim_asm.out +HEX=$(ASM_BASE).hex +VCD=$(ASM_BASE).vcd
+
+$(ASM_BASE).hex: $(ASM) link.ld
+	$(TOOL)-gcc $(CFLAGS) -T link.ld -o $(ASM_BASE).elf $(ASM)
+	$(TOOL)-objdump -d $(ASM_BASE).elf > $(ASM_BASE).lst
+	$(TOOL)-objcopy -O binary $(ASM_BASE).elf $(ASM_BASE).bin
+	python3 bin2hex.py $(ASM_BASE).bin $@
+
+# assemble (if the .s changed), simulate to a fresh VCD, then open GTKWave
+# with signals preloaded by asm/<name>.tcl (if it exists)
+#   make wave                    # asm/mul_test.s
+#   make wave ASM=asm/foo.s
+wave: asm
+	gtkwave $(ASM_BASE).vcd $(if $(wildcard $(ASM_BASE).tcl),-S $(ASM_BASE).tcl)
+
+sim_asm.out: asm/tb_core_asm.v $(CORE)
+	iverilog -g2012 -o $@ asm/tb_core_asm.v $(CORE)
+
+# --- your own assembly program: make custom  (edits go in custom-asm/prog.s) ---
+CUSTOM = custom-asm/prog
+
+custom: $(CUSTOM).hex sim_custom.out
+	vvp sim_custom.out +HEX=$(CUSTOM).hex +VCD=$(CUSTOM).vcd
+
+$(CUSTOM).hex: $(CUSTOM).s link.ld
+	$(TOOL)-gcc $(CFLAGS) -T link.ld -o $(CUSTOM).elf $(CUSTOM).s
+	$(TOOL)-objdump -d $(CUSTOM).elf > $(CUSTOM).lst
+	$(TOOL)-objcopy -O binary $(CUSTOM).elf $(CUSTOM).bin
+	python3 bin2hex.py $(CUSTOM).bin $@
+
+sim_custom.out: custom-asm/tb_custom.v $(CORE)
+	iverilog -g2012 -o $@ custom-asm/tb_custom.v $(CORE)
 
 # --- standalone unit tests ---
 test-alu:
@@ -90,12 +132,33 @@ isa-one: sim_isa.out $(ISA_BUILD)/$(T).hex
 	vvp -n sim_isa.out +HEX=$(ISA_BUILD)/$(T).hex +NAME=$(T) +VCD=$(ISA_BUILD)/$(T).vcd
 	@echo "listing: $(ISA_BUILD)/$(T).lst   waves: $(ISA_BUILD)/$(T).vcd"
 
-# --- schematic ---
+# --- gate-level schematic (yosys + netlistsvg) ---
 viz:
 	./visualize.sh riscv_core
 
+# --- architectural block diagram (module hierarchy, not the gate netlist) ---
+# One box per module instance, one labelled edge per wire between them.
+# usage:  make arch            # riscv_core (default)
+#         make arch TOP=soc
+# Needs yosys + graphviz (dot). Elaborating from soc puts the whole tree in
+# scope, so a single hier.json serves every module.
+TOP ?= riscv_core
+
+arch: $(TOP)_arch.svg
+
+hier.json: $(SOC)
+	yosys -q -p "read_verilog -sv $(SOC); hierarchy -top soc; proc; write_json $@"
+
+# NOTE: proc is required (JSON can't hold processes), but do NOT add synth or
+# flatten here -- those lower instances into gates and you lose the block view.
+$(TOP)_arch.svg: hier.json blockdiag.py
+	python3 blockdiag.py hier.json $(TOP) | dot -Tsvg -o $@
+	@echo "wrote $@  (open in a browser)"
+
 clean:
-	rm -f *.out *.vcd *.json *.svg prog.elf prog.bin prog.hex
+	rm -f *.out *.vcd *.json *.svg prog.elf prog.bin prog.hex prog.asm prog.pcfilter \
+	      asm/*.elf asm/*.bin asm/*.hex asm/*.lst asm/*.vcd \
+	      custom-asm/*.elf custom-asm/*.bin custom-asm/*.hex custom-asm/*.lst custom-asm/*.vcd
 	rm -rf $(ISA_BUILD)
 
-.PHONY: all run isa isa-one tests test-alu test-regfile test-muldiv test-csr test-branch test-imm viz clean
+.PHONY: all run asm custom wave isa isa-one tests test-alu test-regfile test-muldiv test-csr test-branch test-imm viz arch clean

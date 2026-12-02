@@ -28,8 +28,10 @@ module riscv_core(
         else if (stall) pc <= pc;        // FREEZE the PC while stalled
         else            pc <= next_pc;
     end
+
     assign imem_addr  = pc;
     assign pc_current = pc;
+
     wire [31:0] instr = imem_rdata;
 
     // ================= DECODE =================

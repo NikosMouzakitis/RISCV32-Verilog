@@ -27,8 +27,8 @@ void print_int(int v) {
 
 int main(void) {
     print("Hello from RV32I!\n");
-    print("sum 1..10 = ");
-    print_int(sum_to(10));   // 55
+    print("test print");
+ //   print_int(sum_to(10));   // 55
     putchar_('\n');
     return 0;
 }

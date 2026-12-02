@@ -95,7 +95,7 @@ module muldiv(
                             state <= RUN;
                         end
                     end
-                end
+		end
 
                 // -------- RUN: iterate 32 steps --------
                 RUN: begin
@@ -143,6 +143,7 @@ module muldiv(
                     state <= IDLE;
                 end
             endcase
+
         end
     end
 endmodule

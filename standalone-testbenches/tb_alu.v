@@ -10,6 +10,7 @@ module tb_alu;
     alu dut(.a(a), .b(b), .alu_op(op), .result(result), .zero(zero));
 
     integer errors = 0;
+
     task check(input [31:0] got, input [31:0] want, input [127:0] name);
         begin
             if (got !== want) begin
