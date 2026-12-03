@@ -144,7 +144,23 @@ module riscv_core(
 
     // ================= TARGETS & PC MUX =================
     wire [31:0] pc_plus_imm = pc + imm;
-    wire [31:0] jalr_target = (reg_rdata1 + imm) & ~32'd1;
+    // ================= EFFECTIVE ADDRESS (AGU or ALU) =================
+    // Build-time switch, so both architectures can be compared:
+    //   default : dedicated AGU (agu.v), rs1 + imm, shared by loads, stores, jalr
+    //   NO_AGU  : baseline, address from the ALU, separate jalr adder
+    // (make ... AGU=0 defines NO_AGU for simulation, lint and LibreLane)
+    wire [31:0] mem_addr;
+    wire [31:0] jalr_target;
+`ifdef NO_AGU
+    assign mem_addr    = alu_result;
+    assign jalr_target = (reg_rdata1 + imm) & ~32'd1;
+`else
+    // The ALU still computes the same sum for loads/stores, but nobody uses it.
+    wire [31:0] agu_addr;
+    agu ag(.base(reg_rdata1), .offset(imm), .addr(agu_addr));
+    assign mem_addr    = agu_addr;
+    assign jalr_target = agu_addr & ~32'd1;
+`endif
     wire branch_take;
     branch_unit bu(.funct3(funct3), .rs1(reg_rdata1), .rs2(reg_rdata2), .take(branch_take));
     wire take_branch = is_branch & branch_take;
@@ -156,10 +172,10 @@ module riscv_core(
 
     // ================= LOAD/STORE =================
     wire [31:0] load_result;
-    lsu ls(.funct3(funct3), .addr(alu_result), .store_data(reg_rdata2),
+    lsu ls(.funct3(funct3), .addr(mem_addr), .store_data(reg_rdata2),
            .mem_read(mem_read), .mem_write(mem_write & ~stall), .mem_rdata(dmem_rdata),
            .be(dmem_be), .mem_wdata(dmem_wdata), .load_result(load_result));
-    assign dmem_addr = alu_result;
+    assign dmem_addr = mem_addr;
     assign dmem_we   = mem_write & ~stall;   // don't repeat stores while stalled
 
     // ================= WRITEBACK MUX =================

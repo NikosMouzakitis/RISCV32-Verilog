@@ -142,6 +142,7 @@ module muldiv(
                     end
                     state <= IDLE;
                 end
+		default: state <= IDLE;
             endcase
 
         end

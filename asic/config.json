@@ -1,0 +1,20 @@
+{
+    "DESIGN_NAME": "riscv_core",
+    "VERILOG_FILES": [
+        "dir::../riscv_core.v",
+        "dir::../regfile.v",
+        "dir::../alu.v",
+        "dir::../alu_control.v",
+        "dir::../imm_gen.v",
+        "dir::../agu.v",
+        "dir::../lsu.v",
+        "dir::../branch_unit.v",
+        "dir::../csr.v",
+        "dir::../muldiv.v"
+    ],
+    "CLOCK_PORT": "clk",
+    "CLOCK_PERIOD": 25,
+
+    "PDK": "sky130A",
+    "STD_CELL_LIBRARY": "sky130_fd_sc_hd"
+}

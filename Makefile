@@ -1,7 +1,19 @@
 # Makefile — build and run the RV32IM core.
 
 # --- source lists ---
-CORE = riscv_core.v regfile.v alu.v alu_control.v imm_gen.v lsu.v \
+# Which top-level core file to build. Both files define `module riscv_core`
+# with the same ports, so everything else (soc.v, testbenches) works with either:
+#   make isa                          # single-cycle (riscv_core.v)
+#   make isa CORE_TOP=riscv_pipe.v    # pipeline     (riscv_pipe.v)
+CORE_TOP ?= riscv_core.v
+
+# Architecture switch for the effective-address path (see riscv_core.v):
+#   make isa          # AGU=1 (default): dedicated rs1+imm adder (agu.v)
+#   make isa AGU=0    # baseline: address from the ALU (defines NO_AGU)
+# Applies to every simulation, lint, arch and the LibreLane flow.
+AGU ?= 1
+DEFS = $(if $(filter 0,$(AGU)),-DNO_AGU)
+CORE = $(CORE_TOP) regfile.v alu.v alu_control.v imm_gen.v agu.v lsu.v \
        dmem.v branch_unit.v csr.v muldiv.v
 SOC  = soc.v $(CORE)
 
@@ -12,8 +24,14 @@ CFLAGS = -march=rv32im -mabi=ilp32 -nostdlib -nostartfiles -ffreestanding -O1
 all: sim.out
 	vvp sim.out
 
-sim.out: tb_rv.v $(CORE)
-	iverilog -g2012 -o $@ tb_rv.v $(CORE)
+sim.out: tb_rv.v $(CORE) .core_sel
+	iverilog -g2012 $(DEFS) -o $@ tb_rv.v $(CORE)
+
+# .core_sel remembers which CORE_TOP / AGU the simulators were last built
+# with; when you switch it changes, so every sim_*.out gets rebuilt.
+.core_sel: FORCE
+	@echo '$(CORE_TOP) AGU=$(AGU)' | cmp -s - $@ || echo '$(CORE_TOP) AGU=$(AGU)' > $@
+FORCE:
 
 # --- run a compiled C program on the SoC ---
 # usage:  make run C=hello.c
@@ -25,8 +43,8 @@ run: sim_soc.out prog.hex prog.asm
 prog.asm: prog.hex disasm.py
 	python3 disasm.py prog.elf prog.asm
 
-sim_soc.out: tb_soc.v $(SOC)
-	iverilog -g2012 -o $@ tb_soc.v $(SOC)
+sim_soc.out: tb_soc.v $(SOC) .core_sel
+	iverilog -g2012 $(DEFS) -o $@ tb_soc.v $(SOC)
 
 prog.hex: $(C) crt0.s link.ld
 	$(TOOL)-gcc $(CFLAGS) -T link.ld -o prog.elf crt0.s $(C)
@@ -53,8 +71,8 @@ $(ASM_BASE).hex: $(ASM) link.ld
 wave: asm
 	gtkwave $(ASM_BASE).vcd $(if $(wildcard $(ASM_BASE).tcl),-S $(ASM_BASE).tcl)
 
-sim_asm.out: asm/tb_core_asm.v $(CORE)
-	iverilog -g2012 -o $@ asm/tb_core_asm.v $(CORE)
+sim_asm.out: asm/tb_core_asm.v $(CORE) .core_sel
+	iverilog -g2012 $(DEFS) -o $@ asm/tb_core_asm.v $(CORE)
 
 # --- your own assembly program: make custom  (edits go in custom-asm/prog.s) ---
 CUSTOM = custom-asm/prog
@@ -68,8 +86,8 @@ $(CUSTOM).hex: $(CUSTOM).s link.ld
 	$(TOOL)-objcopy -O binary $(CUSTOM).elf $(CUSTOM).bin
 	python3 bin2hex.py $(CUSTOM).bin $@
 
-sim_custom.out: custom-asm/tb_custom.v $(CORE)
-	iverilog -g2012 -o $@ custom-asm/tb_custom.v $(CORE)
+sim_custom.out: custom-asm/tb_custom.v $(CORE) .core_sel
+	iverilog -g2012 $(DEFS) -o $@ custom-asm/tb_custom.v $(CORE)
 
 # --- standalone unit tests ---
 test-alu:
@@ -113,8 +131,8 @@ $(ISA_BUILD)/%.hex: $(ISA_DIR)/%.S tests/env/riscv_test.h link.ld
 	@$(TOOL)-objcopy -O binary $(@:.hex=.elf) $(@:.hex=.bin)
 	@python3 bin2hex.py $(@:.hex=.bin) $@ > /dev/null
 
-sim_isa.out: tests/tb_isa.v $(SOC)
-	iverilog -g2012 -o $@ tests/tb_isa.v $(SOC)
+sim_isa.out: tests/tb_isa.v $(SOC) .core_sel
+	iverilog -g2012 $(DEFS) -o $@ tests/tb_isa.v $(SOC)
 
 isa: sim_isa.out $(ISA_HEX)
 	@rm -f $(ISA_BUILD)/results.txt
@@ -132,6 +150,38 @@ isa-one: sim_isa.out $(ISA_BUILD)/$(T).hex
 	vvp -n sim_isa.out +HEX=$(ISA_BUILD)/$(T).hex +NAME=$(T) +VCD=$(ISA_BUILD)/$(T).vcd
 	@echo "listing: $(ISA_BUILD)/$(T).lst   waves: $(ISA_BUILD)/$(T).vcd"
 
+# --- lint: static checks with Verilator (no simulation) ---
+#   make lint                        # single-cycle core
+#   make lint CORE_TOP=riscv_pipe.v  # pipeline
+lint:
+	verilator --lint-only -Wall $(DEFS) --top-module riscv_core $(filter-out dmem.v,$(CORE))
+
+# --- ASIC flow: RTL -> sky130 layout with LibreLane (runs in Docker) ---
+#   make asic                    # full flow on riscv_core (config in asic/config.json)
+#   make asic AGU=0 TAG=no_agu   # baseline architecture, run dir asic/runs/no_agu
+#   make asic-view     # open the last run's layout in KLayout
+#   make asic-gui      # open the last run in the OpenROAD GUI (timing, cells)
+#   make asic-3d       # 3D (2.5D) view of the last run in native KLayout
+#   make asic-compare A=no_agu B=agu   # side-by-side report of two runs
+#                                      # (default: the two newest runs)
+# Results: asic/runs/<TAG or RUN_timestamp>/  (final/metrics.csv, STA reports, GDS)
+# A run with an existing TAG is overwritten.
+# PYTHONPATH is cleared so the ROS install's Python packages don't leak in.
+LIBRELANE = env -u PYTHONPATH $(HOME)/.venvs/librelane/bin/python -m librelane --dockerized
+
+TAG ?=
+asic:
+	$(LIBRELANE) $(if $(filter 0,$(AGU)),-c VERILOG_DEFINES=NO_AGU) \
+	    $(if $(TAG),--run-tag $(TAG) --overwrite) asic/config.json
+asic-view:
+	$(LIBRELANE) --last-run --flow openinklayout asic/config.json
+asic-gui:
+	$(LIBRELANE) --last-run --flow openinopenroad asic/config.json
+asic-3d:
+	asic/view3d.sh
+asic-compare:
+	python3 asic/compare.py $(A) $(B)
+
 # --- gate-level schematic (yosys + netlistsvg) ---
 viz:
 	./visualize.sh riscv_core
@@ -146,8 +196,8 @@ TOP ?= riscv_core
 
 arch: $(TOP)_arch.svg
 
-hier.json: $(SOC)
-	yosys -q -p "read_verilog -sv $(SOC); hierarchy -top soc; proc; write_json $@"
+hier.json: $(SOC) .core_sel
+	yosys -q -p "read_verilog -sv $(DEFS) $(SOC); hierarchy -top soc; proc; write_json $@"
 
 # NOTE: proc is required (JSON can't hold processes), but do NOT add synth or
 # flatten here -- those lower instances into gates and you lose the block view.
@@ -159,6 +209,6 @@ clean:
 	rm -f *.out *.vcd *.json *.svg prog.elf prog.bin prog.hex prog.asm prog.pcfilter \
 	      asm/*.elf asm/*.bin asm/*.hex asm/*.lst asm/*.vcd \
 	      custom-asm/*.elf custom-asm/*.bin custom-asm/*.hex custom-asm/*.lst custom-asm/*.vcd
-	rm -rf $(ISA_BUILD)
+	rm -rf $(ISA_BUILD) .core_sel
 
-.PHONY: all run asm custom wave isa isa-one tests test-alu test-regfile test-muldiv test-csr test-branch test-imm viz arch clean
+.PHONY: FORCE all run asm custom wave isa isa-one lint asic asic-view asic-gui asic-3d asic-compare tests test-alu test-regfile test-muldiv test-csr test-branch test-imm viz arch clean
