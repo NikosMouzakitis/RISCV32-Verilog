@@ -159,6 +159,7 @@ lint:
 # --- ASIC flow: RTL -> sky130 layout with LibreLane (runs in Docker) ---
 #   make asic                    # full flow on riscv_core (config in asic/config.json)
 #   make asic AGU=0 TAG=no_agu   # baseline architecture, run dir asic/runs/no_agu
+#   make asic CORE_TOP=riscv_pipe.v TAG=pipe   # the 5-stage pipeline
 #   make asic-view     # open the last run's layout in KLayout
 #   make asic-gui      # open the last run in the OpenROAD GUI (timing, cells)
 #   make asic-3d       # 3D (2.5D) view of the last run in native KLayout
@@ -170,8 +171,17 @@ lint:
 LIBRELANE = env -u PYTHONPATH $(HOME)/.venvs/librelane/bin/python -m librelane --dockerized
 
 TAG ?=
+# clock period in ns for make asic (empty: the value in asic/config.json)
+PERIOD ?=
+comma := ,
+space := $(subst ,, )
+# Source list for LibreLane follows CORE_TOP (asic/config.json lists the
+# single-cycle files; for another top they are overridden on the command line)
+ASIC_SRCS = $(subst $(space),$(comma),$(addprefix $(CURDIR)/,$(filter-out dmem.v,$(CORE))))
 asic:
 	$(LIBRELANE) $(if $(filter 0,$(AGU)),-c VERILOG_DEFINES=NO_AGU) \
+	    $(if $(filter-out riscv_core.v,$(CORE_TOP)),-c VERILOG_FILES=$(ASIC_SRCS)) \
+	    $(if $(PERIOD),-c CLOCK_PERIOD=$(PERIOD)) \
 	    $(if $(TAG),--run-tag $(TAG) --overwrite) asic/config.json
 asic-view:
 	$(LIBRELANE) --last-run --flow openinklayout asic/config.json

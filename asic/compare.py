@@ -29,7 +29,7 @@ RUNS = os.path.join(HERE, "runs")
 CORNERS = [
     ("nom_ff_n40C_1v95", "fast"),
     ("nom_tt_025C_1v80", "typical"),
-    ("nom_ss_100C_1v60", "slow (sign-off)"),
+    ("nom_ss_100C_1v60", "slow"),
     ("max_ss_100C_1v60", "slow, worst wires"),
 ]
 SIGNOFF = "nom_ss_100C_1v60"
@@ -214,7 +214,7 @@ def main():
         d = (fb - fa) if fa and fb else None
         rows.append([f"{c} ({desc})", fmt(sa, " ns", sign=True), fmt(sb, " ns", sign=True),
                      fmt(fa, " MHz", 1), fmt(fb, " MHz", 1), fmt(d, " MHz", 2, sign=True)])
-    table("Setup slack and Fmax ~ 1/(period - slack)  [sign-off = nom_ss]",
+    table("Setup slack and Fmax ~ 1/(period - slack)  [the flow optimises and checks only nom_tt]",
           ["corner", "A slack", "B slack", "A Fmax", "B Fmax", "B - A"], rows, md)
 
     rows = []

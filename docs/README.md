@@ -1,5 +1,11 @@
 # docs
 
+- [single-cycle → 5-stage pipeline (Ελληνικά)](pipeline.md): `riscv_pipe.v`, τι άλλαξε και γιατί, με πλήρες σχηματικό (`pipeline_datapath.svg`)
+- Full schematics, every RTL signal by name (for printing; regenerate with the scripts):
+  [single-cycle `riscv_core.v`](single_cycle_full.svg) (`python3 docs/draw_single_cycle.py`),
+  [pipeline `riscv_pipe.v`](pipeline_datapath.svg) (`python3 docs/draw_pipeline.py`).
+  Both scripts share the helpers in `schem.py` and check that no signal is missing.
+
 ## Single-cycle datapath
 
 ![single-cycle datapath](single_cycle_datapath.svg)
@@ -36,7 +42,7 @@ Fmax ≈ 1 / (period − slack). Setup slack after routing, per corner:
 |---|---|---|---|
 | `nom_ff_n40C_1v95` | fast silicon, cold, high V | +8.19 ns | 59 MHz |
 | `nom_tt_025C_1v80` | typical silicon, 25 °C, 1.8 V | +4.55 ns | **49 MHz** |
-| `nom_ss_100C_1v60` | slow silicon, hot, low V (sign-off) | −4.90 ns | **33 MHz** |
+| `nom_ss_100C_1v60` | slow silicon, hot, low V | −4.90 ns | **33 MHz** |
 | `max_ss_100C_1v60` | as above, worst-case wires | −5.85 ns | 32 MHz |
 
 Worst paths, both starting at `imem_rdata[18]` (the instruction's `rs1`
@@ -78,7 +84,7 @@ now only goes to the writeback mux. `make isa`: 49/49, waveforms identical
 |---|---|---|---|---|
 | `nom_ff_n40C_1v95` | +8.19 ns | +8.21 ns | 59.6 MHz | 59.7 MHz |
 | `nom_tt_025C_1v80` | +4.55 ns | +4.69 ns | 48.9 MHz | 49.2 MHz |
-| `nom_ss_100C_1v60` (sign-off) | −4.90 ns | −4.56 ns | 33.5 MHz | 33.8 MHz |
+| `nom_ss_100C_1v60` (slow) | −4.90 ns | −4.56 ns | 33.5 MHz | 33.8 MHz |
 | `max_ss_100C_1v60` | −5.85 ns | −5.38 ns | 32.6 MHz | 33.1 MHz |
 
 | | before | after |
@@ -111,3 +117,47 @@ The lesson: optimise the path that limits the *sign-off* corner. For a
 single-cycle core that is register file → ALU → register file, and the real
 fix for it is pipelining (an ID/EX register cuts it in two). The AGU still
 helps in a pipeline: it lets the memory address be ready earlier in its stage.
+
+## Correction: which corner the flow optimises, and the real Fmax
+
+The sections above treat `nom_ss` as the sign-off corner. That is wrong for
+this flow. `asic/runs/*/resolved.json` shows `DEFAULT_CORNER = nom_tt_025C_1v80`
+and `TIMING_VIOLATION_CORNERS = ['*tt*']`. LibreLane repairs and checks
+timing **only at the typical corner**. The slow-corner numbers are reported,
+but nothing optimises for them.
+
+There is a second problem with the 25 ns runs. Timing repair only works on
+paths that miss the period, and at 25 ns almost nothing missed at `nom_tt`.
+Those runs therefore show un-optimised logic, not the real Fmax. To measure
+Fmax, give a tight period so the tool has to work: `make asic PERIOD=<ns>`.
+
+Results with tight clocks (both meet timing at `nom_tt`, so these are lower
+bounds):
+
+| | single-cycle + AGU (`sc_p17`, 17 ns) | pipeline (`pipe_p12`, 12 ns) |
+|---|---|---|
+| typical (`nom_tt`) | +1.12 ns → **63.0 MHz** | +1.29 ns → **93.4 MHz** |
+| slow (`nom_ss`, not optimised) | 42.4 MHz | 52.3 MHz |
+| fast (`nom_ff`) | 78.2 MHz | 126.9 MHz |
+| worst `nom_tt` path | `imem_rdata` → `dmem_addr` (through the core) | `reset` → `md.mul_acc` (muldiv) |
+| cell area / power | 0.153 mm² / 13.8 mW | 0.173 mm² / 18.6 mW |
+
+With 7 % more cycles (riscv-tests), the pipeline runs programs about
+**1.39× faster** at the typical corner (93.4 / 63.0 / 1.07). It costs 13 %
+more cell area and 35 % more power.
+
+Compare with the 25 ns runs (49.2 and 68.2 MHz): a tight period alone gives
++28 % (single-cycle) and +37 % (pipeline) Fmax, from the same RTL.
+
+A second, tighter round finds the ceiling: both runs miss `nom_tt` by a
+little, so Fmax ≈ 1/(period − slack) is the best the flow reaches.
+
+| | single-cycle + AGU (`sc_p15`, 15 ns) | pipeline (`pipe_p10`, 10 ns) |
+|---|---|---|
+| typical (`nom_tt`) | −0.25 ns → **65.6 MHz** | −0.33 ns → **96.8 MHz** |
+| worst `nom_tt` path | `imem_rdata` → `dmem_addr` | `muldiv` multiplier (`md.mul_acc`) |
+| power | 15.6 mW | 22.3 mW |
+
+Pipeline speed-up on programs: 96.8 / 65.6 / 1.07 ≈ **1.38×**. The pipeline
+is now limited by the 32-bit add inside the multi-cycle multiplier, not by
+the pipeline itself.
